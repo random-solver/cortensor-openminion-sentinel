@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from openminion import MemoryBundle
 
-from sentinel.engine import run_consensus_audit
+from sentinel import cli
+from sentinel.engine import build_sentinel_config, run_consensus_audit
 from sentinel.probes import run_openminion_probes
 from sentinel.rpc_tools import (
     DEFAULT_TARGETS,
@@ -86,6 +91,51 @@ class RpcAndClassificationTests(unittest.TestCase):
         self.assertEqual(report.governance_kind, "multisig")
         self.assertEqual(report.safe_threshold, 6)
         self.assertEqual(report.risk_tier, "LOW")
+
+    def test_zero_hex_bytecode_treated_as_non_contract(self) -> None:
+        with patch("sentinel.rpc_tools.rpc_call", side_effect=["0x00", "0x" + "0" * 64, "0x" + "0" * 64]):
+            report = analyze_control_plane(
+                chain="base",
+                address="0x1111111111111111111111111111111111111111",
+                offline=False,
+            )
+        self.assertFalse(report.is_contract)
+        self.assertEqual(report.risk_tier, "CRITICAL")
+        self.assertEqual(report.risk_score, 95)
+
+
+class ConfigAndCliTests(unittest.TestCase):
+    def test_build_sentinel_config_respects_env_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "state.db"
+            with patch.dict(
+                os.environ,
+                {
+                    "CORTENSOR_MODEL": "cortensor-test-model",
+                    "OPENAI_MODEL": "openai-test-model",
+                    "CORTENSOR_SESSION_ID": "7",
+                },
+                clear=False,
+            ):
+                cort_cfg = build_sentinel_config(storage_db=db, provider_mode="cortensor")
+                oai_cfg = build_sentinel_config(storage_db=db, provider_mode="openai")
+                self.assertEqual(cort_cfg.providers.cortensor.model, "cortensor-test-model")
+                self.assertEqual(cort_cfg.providers.cortensor.session_id, 7)
+                self.assertEqual(oai_cfg.providers.openai.model, "openai-test-model")
+
+            with patch.dict(os.environ, {"CORTENSOR_SESSION_ID": "not-an-int"}, clear=False):
+                with self.assertRaises(ValueError):
+                    build_sentinel_config(storage_db=db, provider_mode="cortensor")
+
+    def test_cli_rejects_non_hex_target_and_parses_live_provider_flag(self) -> None:
+        args = cli.build_parser().parse_args(["--live-provider", "--offline", "--provider", "openai"])
+        self.assertTrue(args.live_provider)
+        self.assertTrue(args.offline)
+        self.assertEqual(args.provider, "openai")
+
+        with patch("sentinel.cli.run_openminion_probes", return_value={"failed": 0, "passed": 8, "total_probes": 8}):
+            rc = cli.main(["--target", "base:0x" + "z" * 40])
+        self.assertEqual(rc, 2)
 
 
 class OpenMinionSentinelTests(unittest.TestCase):

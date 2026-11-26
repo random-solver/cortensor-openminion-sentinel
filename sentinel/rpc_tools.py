@@ -293,7 +293,7 @@ def analyze_control_plane(
         try:
             code = rpc_call(rpc_url, "eth_getCode", [addr_norm, "latest"]) or "0x"
             clean_code = str(code).removeprefix("0x")
-            is_contract = len(clean_code) > 0
+            is_contract = len(clean_code) > 0 and any(ch != "0" for ch in clean_code)
             impl = decode_address_word(
                 rpc_call(rpc_url, "eth_getStorageAt", [addr_norm, EIP1967_IMPL_SLOT, "latest"])
             )

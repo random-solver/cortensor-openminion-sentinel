@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +12,11 @@ from pathlib import Path
 from sentinel.engine import run_consensus_audit
 from sentinel.probes import run_openminion_probes
 from sentinel.rpc_tools import DEFAULT_TARGETS
+
+
+def _default_provider() -> str:
+    env_mode = os.environ.get("SENTINEL_PROVIDER_MODE", "cortensor").strip().lower()
+    return env_mode if env_mode in {"openai", "cortensor"} else "cortensor"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,8 +46,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--provider",
         choices=["openai", "cortensor"],
-        default="cortensor",
-        help="Provider mode for consensus audit turns (default: cortensor).",
+        default=_default_provider(),
+        help="Provider mode for consensus audit turns (default: SENTINEL_PROVIDER_MODE or cortensor).",
+    )
+    parser.add_argument(
+        "--live-provider",
+        action="store_true",
+        help="Use configured external Cortensor/OpenAI inference endpoint instead of local loopback.",
     )
     parser.add_argument(
         "--export-report",
@@ -56,19 +67,25 @@ def main(argv: list[str] | None = None) -> int:
 
     probe_summary = run_openminion_probes()
     audits: list[dict] = []
+    use_loopback = not args.live_provider
 
     if args.probes_only:
         pass
     elif args.target:
         chain, _, address = args.target.partition(":")
-        if not chain or not address.startswith("0x") or len(address) != 42:
+        is_hex_addr = (
+            address.startswith("0x")
+            and len(address) == 42
+            and all(ch in "0123456789abcdefABCDEF" for ch in address[2:])
+        )
+        if not chain or not is_hex_addr:
             print(f"Invalid --target format: {args.target!r} (expected chain:0x40hex)", file=sys.stderr)
             return 2
         res = run_consensus_audit(
             target={"id": "custom", "name": f"Target {address[:10]}", "chain": chain, "address": address},
             offline_rpc=args.offline,
             provider_mode=args.provider,
-            use_loopback=True,
+            use_loopback=use_loopback,
         )
         audits.append(res.to_dict())
     else:
@@ -78,14 +95,14 @@ def main(argv: list[str] | None = None) -> int:
                 target=dict(target),
                 offline_rpc=args.offline,
                 provider_mode=args.provider,
-                use_loopback=True,
+                use_loopback=use_loopback,
             )
             audits.append(res.to_dict())
         fail_closed = run_consensus_audit(
             target=dict(DEFAULT_TARGETS[0]),
             offline_rpc=True,
             provider_mode=args.provider,
-            use_loopback=True,
+            use_loopback=use_loopback,
             force_disagree=True,
         )
         audits.append(fail_closed.to_dict())

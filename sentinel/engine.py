@@ -243,25 +243,36 @@ def build_sentinel_config(
     provider_mode: str = "openai",
     openai_base_url: str | None = None,
     cortensor_base_url: str | None = None,
-    model: str = "gpt-oss-20b",
-    cortensor_session_id: int = 1,
+    model: str | None = None,
+    cortensor_session_id: int | None = None,
 ) -> OpenMinionConfig:
     """Create a hardened OpenMinionConfig avoiding unconfigured-channel traps."""
     os.environ.setdefault("OPENAI_API_KEY", "sk-sentinel-loopback")
     os.environ.setdefault("CORTENSOR_API_KEY", "cor-sentinel-loopback")
 
     active_provider = "cortensor" if provider_mode == "cortensor" else "openai"
+    openai_model = model or os.environ.get("OPENAI_MODEL") or "gpt-oss-20b"
+    cortensor_model = model or os.environ.get("CORTENSOR_MODEL") or "gpt-oss-20b"
+    if cortensor_session_id is None:
+        raw_sid = os.environ.get("CORTENSOR_SESSION_ID", "1").strip()
+        try:
+            resolved_session_id = int(raw_sid or "1")
+        except ValueError as exc:
+            raise ValueError(f"Invalid CORTENSOR_SESSION_ID: {raw_sid!r}") from exc
+    else:
+        resolved_session_id = cortensor_session_id
+
     openai_cfg = OpenAIProviderConfig(
-        model=model,
+        model=openai_model,
         base_url=openai_base_url or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
         api_key_env="OPENAI_API_KEY",
     )
     cortensor_cfg = CortensorProviderConfig(
-        model=model,
+        model=cortensor_model,
         base_url=cortensor_base_url
         or os.environ.get("CORTENSOR_BASE_URL", "http://127.0.0.1:8080/api/v2/completions"),
         api_key_env="CORTENSOR_API_KEY",
-        session_id=cortensor_session_id,
+        session_id=resolved_session_id,
         session_pool="auto",
         api_mode="auto",
         tool_call_strategy="hybrid",
@@ -311,7 +322,8 @@ def create_sentinel_runtime(
     provider_mode: str = "openai",
     openai_base_url: str | None = None,
     cortensor_base_url: str | None = None,
-    model: str = "gpt-oss-20b",
+    model: str | None = None,
+    cortensor_session_id: int | None = None,
 ) -> APIRuntime:
     """Initialize APIRuntime cleanly inside work_root."""
     cfg = build_sentinel_config(
@@ -320,6 +332,7 @@ def create_sentinel_runtime(
         openai_base_url=openai_base_url,
         cortensor_base_url=cortensor_base_url,
         model=model,
+        cortensor_session_id=cortensor_session_id,
     )
     return APIRuntime.from_config(
         config=cfg,

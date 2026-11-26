@@ -5,6 +5,7 @@
 - **Live Interactive Dashboard:** https://random-solver.github.io/cortensor-openminion-sentinel/
 - **Walkthrough Video (`66s` H.264 MP4):** https://random-solver.github.io/cortensor-openminion-sentinel/demo.mp4
 - **Standalone Repository:** https://github.com/random-solver/cortensor-openminion-sentinel
+- **Cortensor Community Projects PR:** https://github.com/cortensor/community-projects/pull/93
 - **License:** `MIT`
 - **OpenMinion SDK Version:** `openminion==0.1.23`
 
@@ -48,16 +49,26 @@ pip install -e .
 
 # 2. Run unit and OpenMinion integration test suite
 python -m unittest discover -s tests -v
+# (or with pytest)
+pytest -v
 
 # 3. Run the 8-probe OpenMinion 0.1.23 SDK verification suite
 python -m sentinel.cli --probes-only
 
-# 4. Run full multi-agent consensus audits & export JSON report
+# 4. Run full multi-agent consensus audits & export JSON report (use --offline for air-gapped fixtures)
 python -m sentinel.cli --audit-all --export-report artifacts/latest_report.json
+python -m sentinel.cli --audit-all --offline
 
-# 5. Audit any custom Ethereum or Base contract address
+# 5. Audit any custom Ethereum or Base contract address (add --live-provider to target an external Cortensor/OpenAI router)
 python -m sentinel.cli --target base:0x3128a0F7f0ea68E7B7c9B00AFa7E41045828e858
 ```
+
+### Environment Configuration (`.env.example`)
+
+Copy `.env.example` to `.env` if connecting to a live Cortensor Router (`/api/v2/completions`) or OpenAI-compatible inference endpoint:
+- `SENTINEL_PROVIDER_MODE` (`cortensor` or `openai`), `CORTENSOR_BASE_URL`, `CORTENSOR_API_KEY`, `CORTENSOR_MODEL`, `CORTENSOR_SESSION_ID`
+- `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`
+- `ETH_RPC_URL`, `BASE_RPC_URL`
 
 ---
 
@@ -72,7 +83,7 @@ cortensor-openminion-sentinel/
 │   ├── probes.py            # 8-probe OpenMinion 0.1.23 SDK verification harness
 │   └── cli.py               # CLI entrypoint (cortensor-sentinel)
 ├── tests/
-│   └── test_sentinel.py     # Unit + OpenMinion integration tests (5/5 passing)
+│   └── test_sentinel.py     # Unit + OpenMinion integration tests (8/8 passing)
 ├── scripts/
 │   └── generate_demo_video.py
 ├── artifacts/
